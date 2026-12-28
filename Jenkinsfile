@@ -1,4 +1,4 @@
-```groovy
+
 pipeline {
     agent any
 
@@ -18,6 +18,10 @@ pipeline {
         stage('Build Backend') {
             steps {
                 sh '''
+                    set -e
+
+                    echo "Building backend Docker image..."
+
                     docker build \
                       -t ${DOCKERHUB_REPO}/task-management-backend:${BUILD_NUMBER} \
                       ./backend
@@ -28,6 +32,10 @@ pipeline {
         stage('Build Frontend') {
             steps {
                 sh '''
+                    set -e
+
+                    echo "Building frontend Docker image..."
+
                     docker build \
                       -t ${DOCKERHUB_REPO}/task-management-frontend:${BUILD_NUMBER} \
                       ./frontend
@@ -44,22 +52,40 @@ pipeline {
                 )]) {
                     sh '''
                         set -e
+
                         trap 'docker logout >/dev/null 2>&1 || true' EXIT
 
                         echo "$DOCKER_TOKEN" | docker login \
-                          -u "$DOCKER_USER" --password-stdin
+                          -u "$DOCKER_USER" \
+                          --password-stdin
 
-                        docker tag ${DOCKERHUB_REPO}/task-management-backend:${BUILD_NUMBER} \
+                        echo "Tagging backend image..."
+
+                        docker tag \
+                          ${DOCKERHUB_REPO}/task-management-backend:${BUILD_NUMBER} \
                           ${DOCKERHUB_REPO}/task-management-backend:latest
 
-                        docker tag ${DOCKERHUB_REPO}/task-management-frontend:${BUILD_NUMBER} \
+                        echo "Tagging frontend image..."
+
+                        docker tag \
+                          ${DOCKERHUB_REPO}/task-management-frontend:${BUILD_NUMBER} \
                           ${DOCKERHUB_REPO}/task-management-frontend:latest
 
-                        docker push ${DOCKERHUB_REPO}/task-management-backend:${BUILD_NUMBER}
-                        docker push ${DOCKERHUB_REPO}/task-management-backend:latest
+                        echo "Pushing backend images..."
 
-                        docker push ${DOCKERHUB_REPO}/task-management-frontend:${BUILD_NUMBER}
-                        docker push ${DOCKERHUB_REPO}/task-management-frontend:latest
+                        docker push \
+                          ${DOCKERHUB_REPO}/task-management-backend:${BUILD_NUMBER}
+
+                        docker push \
+                          ${DOCKERHUB_REPO}/task-management-backend:latest
+
+                        echo "Pushing frontend images..."
+
+                        docker push \
+                          ${DOCKERHUB_REPO}/task-management-frontend:${BUILD_NUMBER}
+
+                        docker push \
+                          ${DOCKERHUB_REPO}/task-management-frontend:latest
                     '''
                 }
             }
@@ -73,22 +99,6 @@ pipeline {
                 )]) {
                     sh '''
                         set -e
-
-                        echo "Applying backend resources..."
-
-                        kubectl apply -f kubernetes/backend-service.yaml \
-                          -n ${K8S_NAMESPACE}
-
-                        kubectl apply -f kubernetes/frontend-service.yml \
-                          -n ${K8S_NAMESPACE}
-
-                        echo "Applying application deployments..."
-
-                        kubectl apply -f kubernetes/backend.yaml \
-                          -n ${K8S_NAMESPACE}
-
-                        kubectl apply -f kubernetes/frontend-dep.yml \
-                          -n ${K8S_NAMESPACE}
 
                         echo "Updating backend image..."
 
@@ -118,20 +128,29 @@ pipeline {
                         echo "Checking backend rollout..."
 
                         kubectl rollout status deployment/backend \
-                          -n ${K8S_NAMESPACE} --timeout=180s
+                          -n ${K8S_NAMESPACE} \
+                          --timeout=180s
 
                         echo "Checking frontend rollout..."
 
                         kubectl rollout status deployment/frontend \
-                          -n ${K8S_NAMESPACE} --timeout=180s
+                          -n ${K8S_NAMESPACE} \
+                          --timeout=180s
 
-                        echo "Application pods:"
+                        echo "Checking application pods..."
 
                         kubectl get pods -n ${K8S_NAMESPACE}
 
-                        echo "Application services:"
+                        echo "Checking Kubernetes services..."
 
                         kubectl get services -n ${K8S_NAMESPACE}
+
+                        echo "Checking deployed images..."
+
+                        kubectl get deployments \
+                          backend frontend \
+                          -n ${K8S_NAMESPACE} \
+                          -o wide
                     '''
                 }
             }
@@ -146,6 +165,10 @@ pipeline {
         failure {
             echo 'FAILED: Check Jenkins Console Output.'
         }
+
+        always {
+            echo 'CI/CD pipeline execution finished.'
+        }
     }
 }
-```
+
